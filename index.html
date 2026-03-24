@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Árbol hiperbólico de clasificación de animales</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --text: #222;
+      --muted: #666;
+      --edge: #8a8a8a;
+      --edge-highlight: #356ae6;
+      --node-root: #1f77b4;
+      --node-group: #2ca02c;
+      --node-leaf: #ff7f0e;
+      --node-stroke: #ffffff;
+      --disk: #e6e6e6;
+      --panel: #f7f7f7;
+    }
+
+    body {
+      margin: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      text-align: center;
+    }
+
+    .wrap {
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 18px 18px 28px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 34px;
+      line-height: 1.15;
+    }
+
+    p.desc {
+      margin: 0 auto 10px;
+      max-width: 900px;
+      color: var(--muted);
+      line-height: 1.45;
+      font-size: 15px;
+    }
+
+    .toolbar {
+      margin: 14px 0 8px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    button {
+      border: 0;
+      border-radius: 8px;
+      padding: 10px 14px;
+      background: #1f77b4;
+      color: white;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    button:hover { opacity: .92; }
+
+    .note {
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    svg {
+      width: 100%;
+      height: auto;
+      background: var(--panel);
+      border-radius: 14px;
+      box-shadow: 0 1px 10px rgba(0,0,0,.06);
+    }
+
+    .disk {
+      fill: #fff;
+      stroke: var(--disk);
+      stroke-width: 2;
+    }
+
+    .edge {
+      fill: none;
+      stroke: var(--edge);
+      stroke-opacity: .6;
+      stroke-width: 2;
+    }
+
+    .edge.active {
+      stroke: var(--edge-highlight);
+      stroke-opacity: .9;
+      stroke-width: 2.4;
+    }
+
+    .node { cursor: pointer; }
+
+    .node circle {
+      stroke: var(--node-stroke);
+      stroke-width: 1.4;
+    }
+
+    .node.root circle { fill: var(--node-root); }
+    .node.group circle { fill: var(--node-group); }
+    .node.leaf circle { fill: var(--node-leaf); }
+
+    .node text {
+      font-size: 13px;
+      fill: var(--text);
+      dominant-baseline: middle;
+      user-select: none;
+      pointer-events: none;
+    }
+
+    .legend {
+      display: flex;
+      justify-content: center;
+      gap: 18px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .legend span::before {
+      content: "";
+      display: inline-block;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      margin-right: 6px;
+      vertical-align: -1px;
+    }
+
+    .root-key::before { background: var(--node-root); }
+    .group-key::before { background: var(--node-group); }
+    .leaf-key::before { background: var(--node-leaf); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Árbol hiperbólico de clasificación de animales</h1>
+    <p class="desc">
+      Visualización jerárquica autocontenida inspirada en el modelo de disco de Poincaré.
+      Haz clic en un nodo para recentrar la estructura y explorar mejor la jerarquía.
+    </p>
+
+    <div class="toolbar">
+      <button id="resetBtn">Recentrar vista</button>
+      <span class="note">Datos: clasificación simple de animales organizada por grupos y especies.</span>
+    </div>
+
+    <svg id="chart" viewBox="0 0 1000 760" aria-label="Árbol hiperbólico de animales"></svg>
+
+    <div class="legend">
+      <span class="root-key">Nodo raíz</span>
+      <span class="group-key">Grupo</span>
+      <span class="leaf-key">Especie</span>
+    </div>
+  </div>
+
+  <script>
+    const data = {
+      name: "Animales",
+      children: [
+        { name: "Mamíferos", children: [{ name: "Perro" }, { name: "Gato" }, { name: "Caballo" }] },
+        { name: "Aves", children: [{ name: "Águila" }, { name: "Loro" }, { name: "Pingüino" }] },
+        { name: "Reptiles", children: [{ name: "Serpiente" }, { name: "Tortuga" }, { name: "Cocodrilo" }] },
+        { name: "Peces", children: [{ name: "Salmón" }, { name: "Atún" }, { name: "Tiburón" }] }
+      ]
+    };
+
+    const svg = document.getElementById('chart');
+    const NS = 'http://www.w3.org/2000/svg';
+    const W = 1000;
+    const H = 760;
+    const CX = W / 2;
+    const CY = H / 2 + 20;
+    const R = 300;
+
+    const radiusByDepth = [0, 0.38, 0.72];
+
+    let nodes = [];
+    let edges = [];
+    let activeNodeName = 'Animales';
+
+    function countLeaves(node) {
+      if (!node.children || node.children.length === 0) {
+        node.leafCount = 1;
+        return 1;
+      }
+      node.leafCount = node.children.reduce((sum, child) => sum + countLeaves(child), 0);
+      return node.leafCount;
+    }
+
+    function layout(node, depth = 0, start = -Math.PI / 2, end = 3 * Math.PI / 2, parent = null) {
+      const angle = (start + end) / 2;
+      const rr = radiusByDepth[Math.min(depth, radiusByDepth.length - 1)] || 0.82;
+      node.depth = depth;
+      node.parentRef = parent;
+      node.base = polarToCartesian(rr, angle);
+      nodes.push(node);
+      if (parent) edges.push({ source: parent, target: node });
+
+      if (!node.children || node.children.length === 0) return;
+
+      let cursor = start;
+      for (const child of node.children) {
+        const span = (end - start) * (child.leafCount / node.leafCount);
+        layout(child, depth + 1, cursor, cursor + span, node);
+        cursor += span;
+      }
+    }
+
+    function polarToCartesian(r, angle) {
+      return { x: r * Math.cos(angle), y: r * Math.sin(angle) };
+    }
+
+    function mobiusTransform(z, a) {
+      const denom = {
+        re: 1 - (a.x * z.x + a.y * z.y),
+        im: a.x * z.y - a.y * z.x
+      };
+      const numer = { re: z.x - a.x, im: z.y - a.y };
+      const d = denom.re * denom.re + denom.im * denom.im;
+      return {
+        x: (numer.re * denom.re + numer.im * denom.im) / d,
+        y: (numer.im * denom.re - numer.re * denom.im) / d
+      };
+    }
+
+    function render() {
+      svg.innerHTML = '';
+
+      const disk = document.createElementNS(NS, 'circle');
+      disk.setAttribute('class', 'disk');
+      disk.setAttribute('cx', CX);
+      disk.setAttribute('cy', CY);
+      disk.setAttribute('r', R);
+      svg.appendChild(disk);
+
+      const edgeGroup = document.createElementNS(NS, 'g');
+      const nodeGroup = document.createElementNS(NS, 'g');
+      svg.appendChild(edgeGroup);
+      svg.appendChild(nodeGroup);
+
+      for (const e of edges) {
+        const p1 = toScreen(e.source.current);
+        const p2 = toScreen(e.target.current);
+        const path = document.createElementNS(NS, 'path');
+        path.setAttribute('class', 'edge' + ((e.source.name === activeNodeName || e.target.name === activeNodeName) ? ' active' : ''));
+        path.setAttribute('d', arcPath(p1, p2));
+        edgeGroup.appendChild(path);
+      }
+
+      for (const n of nodes) {
+        const g = document.createElementNS(NS, 'g');
+        const cls = n.depth === 0 ? 'root' : (n.children ? 'group' : 'leaf');
+        g.setAttribute('class', 'node ' + cls);
+
+        const p = toScreen(n.current);
+        const circle = document.createElementNS(NS, 'circle');
+        circle.setAttribute('cx', p.x);
+        circle.setAttribute('cy', p.y);
+        circle.setAttribute('r', n.depth === 0 ? 14 : n.children ? 10 : 8);
+        g.appendChild(circle);
+
+        const text = document.createElementNS(NS, 'text');
+        const textOffset = labelOffset(n.current);
+        text.setAttribute('x', p.x + textOffset.dx);
+        text.setAttribute('y', p.y + textOffset.dy);
+        text.setAttribute('text-anchor', textOffset.anchor);
+        text.textContent = n.name;
+        g.appendChild(text);
+
+        g.addEventListener('click', () => {
+          activeNodeName = n.name;
+          focusOn(n.current);
+        });
+
+        nodeGroup.appendChild(g);
+      }
+    }
+
+    function toScreen(p) {
+      return { x: CX + p.x * R, y: CY + p.y * R };
+    }
+
+    function arcPath(a, b) {
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      const cx = mx * 0.82 + CX * 0.18;
+      const cy = my * 0.82 + CY * 0.18;
+      return `M ${a.x} ${a.y} Q ${cx} ${cy} ${b.x} ${b.y}`;
+    }
+
+    function labelOffset(p) {
+      const angle = Math.atan2(p.y, p.x);
+      const dx = Math.cos(angle) * 16;
+      const dy = Math.sin(angle) * 16;
+      const anchor = Math.cos(angle) >= 0 ? 'start' : 'end';
+      return { dx, dy, anchor };
+    }
+
+    function focusOn(a) {
+      nodes.forEach(n => {
+        n.current = mobiusTransform(n.current, a);
+      });
+      render();
+    }
+
+    function resetView() {
+      activeNodeName = 'Animales';
+      nodes.forEach(n => n.current = { ...n.base });
+      render();
+    }
+
+    countLeaves(data);
+    layout(data);
+    nodes.forEach(n => n.current = { ...n.base });
+    render();
+
+    document.getElementById('resetBtn').addEventListener('click', resetView);
+  </script>
+</body>
+</html>
